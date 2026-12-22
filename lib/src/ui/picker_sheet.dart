@@ -9,11 +9,13 @@ class PickerSheet extends StatefulWidget {
     required this.title,
     required this.items,
     required this.onSelected,
+    this.onClose,
   });
 
   final String title;
   final List<String> items;
   final ValueChanged<String> onSelected;
+  final VoidCallback? onClose;
 
   @override
   State<PickerSheet> createState() => _PickerSheetState();
@@ -34,7 +36,19 @@ class _PickerSheetState extends State<PickerSheet> {
           children: <Widget>[
             Padding(
               padding: const EdgeInsets.all(12),
-              child: Text(widget.title, style: const TextStyle(color: TokyoNight.blue, fontSize: 16)),
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Text(widget.title, style: const TextStyle(color: TokyoNight.blue, fontSize: 16)),
+                  ),
+                  if (widget.onClose != null)
+                    TextButton(
+                      key: const Key('picker-close'),
+                      onPressed: widget.onClose,
+                      child: const Text('Close', style: TextStyle(color: TokyoNight.fg)),
+                    ),
+                ],
+              ),
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),

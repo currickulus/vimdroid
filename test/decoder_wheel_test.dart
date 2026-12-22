@@ -52,8 +52,17 @@ void main() {
 
   testWidgets('sliding : w q ! executes :wq!', (WidgetTester tester) async {
     final VimEngine engine = VimEngine(text: 'hello', path: 'note.txt');
+    int exits = 0;
     await tester.pumpWidget(
-      MaterialApp(home: EditorScreen(enableRuntime: false, engine: engine)),
+      MaterialApp(
+        home: EditorScreen(
+          enableRuntime: false,
+          engine: engine,
+          onExit: () async {
+            exits += 1;
+          },
+        ),
+      ),
     );
     await tester.pump();
     await _openByPinch(tester);
@@ -75,7 +84,7 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(engine.forceQuit || engine.message.toLowerCase().contains('writ') || engine.message.contains('closed'), isTrue);
+    expect(exits, 1);
     expect(find.byKey(const Key('decoder-lock')), findsNothing);
   });
 

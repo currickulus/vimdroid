@@ -12,9 +12,11 @@ class VimdroidApp extends StatelessWidget {
   const VimdroidApp({
     super.key,
     this.enableRuntime = true,
+    this.onExit,
   });
 
   final bool enableRuntime;
+  final Future<void> Function()? onExit;
 
   @override
   Widget build(BuildContext context) {
@@ -31,7 +33,7 @@ class VimdroidApp extends StatelessWidget {
         ),
         fontFamily: TokyoNight.fontFamily,
       ),
-      home: EditorScreen(enableRuntime: enableRuntime),
+      home: EditorScreen(enableRuntime: enableRuntime, onExit: onExit),
     );
   }
 }

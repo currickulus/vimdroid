@@ -23,11 +23,22 @@ class NvimClient {
   final StreamController<List<Object?>> _redraws =
       StreamController<List<Object?>>.broadcast();
   final StreamController<String> _errors = StreamController<String>.broadcast();
+  final StreamController<void> _disconnects = StreamController<void>.broadcast();
   int _nextMsgid = 1;
   bool connected = false;
+  bool _localClose = false;
 
   Stream<List<Object?>> get redraws => _redraws.stream;
   Stream<String> get errors => _errors.stream;
+  Stream<void> get disconnects => _disconnects.stream;
+
+  void _markDisconnected() {
+    connected = false;
+    if (_localClose || _disconnects.isClosed) {
+      return;
+    }
+    _disconnects.add(null);
+  }
 
   Future<void> connect(String host, int port) async {
     await close();
@@ -37,15 +48,16 @@ class NvimClient {
       timeout: const Duration(seconds: 5),
     );
     _socket = socket;
+    _localClose = false;
     connected = true;
     socket.listen(
       _onData,
       onError: (Object error) {
         _errors.add(error.toString());
-        connected = false;
+        _markDisconnected();
       },
       onDone: () {
-        connected = false;
+        _markDisconnected();
       },
       cancelOnError: true,
     );
@@ -119,6 +131,7 @@ class NvimClient {
   }
 
   Future<void> close() async {
+    _localClose = true;
     connected = false;
     for (final Completer<Object?> pending in _pending.values) {
       if (!pending.isCompleted) {
@@ -128,12 +141,14 @@ class NvimClient {
     _pending.clear();
     await _socket?.close();
     _socket = null;
+    _localClose = false;
   }
 
   void dispose() {
     unawaited(close());
     unawaited(_redraws.close());
     unawaited(_errors.close());
+    unawaited(_disconnects.close());
   }
 
   void _onData(Uint8List data) {

@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import '../decoder/decoder_lock.dart';
 import '../decoder/decoder_trie.dart';
 import '../engine/frame_builder.dart';
+import '../engine/quit_commands.dart';
 import '../engine/vim_engine.dart';
 import '../models/editor_frame.dart';
 import '../models/vim_mode.dart';
@@ -27,10 +28,14 @@ class EditorScreen extends StatefulWidget {
     super.key,
     this.enableRuntime = true,
     this.engine,
+    this.onExit,
   });
 
   final bool enableRuntime;
   final VimEngine? engine;
+
+  /// Called when a quit command succeeds. Tests inject this so the runner stays alive.
+  final Future<void> Function()? onExit;
 
   @override
   State<EditorScreen> createState() => EditorScreenState();
@@ -54,8 +59,12 @@ class EditorScreenState extends State<EditorScreen> {
   String connectionStatus = 'Local Vim engine';
   UiRequest picker = UiRequest.none;
   StreamSubscription<List<Object?>>? _redrawSub;
+  StreamSubscription<void>? _disconnectSub;
+  StreamSubscription<String>? _errorSub;
   int _cols = 80;
   int _rows = 24;
+  bool _remoteQuitPending = false;
+  bool _exiting = false;
 
   @visibleForTesting
   bool get keyboardVisible => engine.keyboardRequested && !usingNvim
@@ -87,6 +96,17 @@ class EditorScreenState extends State<EditorScreen> {
         setState(() {});
       }
     });
+    _disconnectSub = nvim.disconnects.listen((_) {
+      unawaited(_onRemoteDisconnect());
+    });
+    _errorSub = nvim.errors.listen((String error) {
+      if (!usingNvim || !mounted) {
+        return;
+      }
+      setState(() {
+        connectionStatus = error;
+      });
+    });
     if (widget.enableRuntime) {
       unawaited(_bootstrapRuntime());
     }
@@ -108,6 +128,8 @@ class EditorScreenState extends State<EditorScreen> {
   @override
   void dispose() {
     _redrawSub?.cancel();
+    _disconnectSub?.cancel();
+    _errorSub?.cancel();
     nvim.dispose();
     imeFocus.dispose();
     keyboardFocus.dispose();
@@ -123,7 +145,16 @@ class EditorScreenState extends State<EditorScreen> {
 
   Future<void> sendKeys(String keys) async {
     if (usingNvim) {
-      await nvim.input(_toNvimKeys(keys));
+      if (isQuitCommand(keys)) {
+        _remoteQuitPending = true;
+      }
+      try {
+        await nvim.input(_toNvimKeys(keys));
+      } catch (_) {
+        if (_remoteQuitPending || !nvim.connected) {
+          await _onRemoteDisconnect();
+        }
+      }
       return;
     }
     engine.feed(keys);
@@ -139,17 +170,26 @@ class EditorScreenState extends State<EditorScreen> {
   }
 
   Future<void> _afterEngine({bool openKeyboard = false}) async {
+    bool saved = true;
     if (engine.saveRequested) {
       engine.saveRequested = false;
-      await _saveCurrent();
+      saved = await _saveCurrent();
     }
     if (engine.uiRequest != UiRequest.none) {
       picker = engine.uiRequest;
       engine.uiRequest = UiRequest.none;
     }
     if (engine.quitRequested) {
-      engine.message = 'Buffer closed. Open another file with <leader>ff.';
       engine.quitRequested = false;
+      if (!saved) {
+        engine.message = 'Save failed; not quitting';
+      } else {
+        if (mounted) {
+          setState(() {});
+        }
+        await _exitApp();
+        return;
+      }
     }
     if (mounted) {
       setState(() {});
@@ -159,6 +199,33 @@ class EditorScreenState extends State<EditorScreen> {
     } else if (!engine.mode.isInsertLike) {
       imeFocus.unfocus();
       keyboardFocus.requestFocus();
+    }
+  }
+
+  Future<void> _exitApp() async {
+    if (_exiting) {
+      return;
+    }
+    _exiting = true;
+    final Future<void> Function() exit = widget.onExit ?? SystemNavigator.pop;
+    await exit();
+  }
+
+  Future<void> _onRemoteDisconnect() async {
+    if (!usingNvim) {
+      return;
+    }
+    if (_remoteQuitPending) {
+      _remoteQuitPending = false;
+      await _exitApp();
+      return;
+    }
+    usingNvim = false;
+    backendLabel = 'local';
+    connectionStatus = 'Neovim disconnected';
+    engine.message = 'Neovim disconnected';
+    if (mounted) {
+      setState(() {});
     }
   }
 
@@ -188,10 +255,10 @@ class EditorScreenState extends State<EditorScreen> {
     }
   }
 
-  Future<void> _saveCurrent() async {
+  Future<bool> _saveCurrent() async {
     if (!widget.enableRuntime) {
       engine.message = 'saved ${engine.path ?? '[No Name]'}';
-      return;
+      return true;
     }
     try {
       final Directory dir = await getApplicationDocumentsDirectory();
@@ -199,8 +266,10 @@ class EditorScreenState extends State<EditorScreen> {
       final File file = File('${dir.path}/$name');
       await file.writeAsString(engine.text);
       engine.message = 'wrote ${file.path}';
+      return true;
     } catch (error) {
       engine.message = 'save failed: $error';
+      return false;
     }
   }
 
@@ -321,7 +390,7 @@ class EditorScreenState extends State<EditorScreen> {
               const double cellW = 8.4;
               const double cellH = 18;
               _cols = (constraints.maxWidth / cellW).floor().clamp(20, 240);
-              _rows = ((constraints.maxHeight - 72) / cellH).floor().clamp(8, 120);
+              _rows = ((constraints.maxHeight - 96) / cellH).floor().clamp(8, 120);
               final EditorFrame current = frame;
               return Stack(
                 children: <Widget>[
@@ -500,18 +569,23 @@ class EditorScreenState extends State<EditorScreen> {
 
   Widget _cmdline(EditorFrame current) {
     final String text = current.cmdline.isNotEmpty ? current.cmdline : current.message;
+    final bool error = text.startsWith('E') || text.toLowerCase().contains('no write since last change');
     return Container(
-      height: 20,
+      key: const Key('editor-cmdline'),
+      height: 36,
       width: double.infinity,
       color: TokyoNight.bg,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       alignment: Alignment.centerLeft,
       child: Text(
         text,
-        style: const TextStyle(
-          color: TokyoNight.fg,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: error ? TokyoNight.red : TokyoNight.fg,
           fontFamily: TokyoNight.fontFamily,
-          fontSize: 12,
+          fontSize: 13,
+          fontWeight: error ? FontWeight.w700 : FontWeight.w400,
         ),
       ),
     );
@@ -583,6 +657,7 @@ class EditorScreenState extends State<EditorScreen> {
           }
           _openFile(item);
         },
+        onClose: () => setState(() => picker = UiRequest.none),
       ),
     );
   }
@@ -658,10 +733,13 @@ class EditorScreenState extends State<EditorScreen> {
                     child: const Text('Launch local nvim'),
                   ),
                   OutlinedButton(
+                    key: const Key('use-local-engine'),
                     onPressed: () {
                       usingNvim = false;
+                      _remoteQuitPending = false;
                       backendLabel = 'local';
                       connectionStatus = 'Local Vim engine';
+                      unawaited(nvim.close());
                       Navigator.pop(context);
                       setState(() {});
                     },

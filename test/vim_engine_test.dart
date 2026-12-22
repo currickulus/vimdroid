@@ -37,7 +37,52 @@ void main() {
     engine.feed('x');
     engine.feed(':q<CR>');
     expect(engine.quitRequested, isFalse);
+    expect(engine.message, VimEngine.e37);
     engine.feed(':q!<CR>');
+    expect(engine.quitRequested, isTrue);
+  });
+
+  test(':q on a clean buffer requests quit', () {
+    final VimEngine engine = VimEngine(text: 'x', path: 'a.txt');
+    engine.feed(':q<CR>');
+    expect(engine.quitRequested, isTrue);
+  });
+
+  test(':x and :x! request save and quit', () {
+    final VimEngine engine = VimEngine(text: 'x', path: 'a.txt');
+    engine.feed(':x<CR>');
+    expect(engine.saveRequested, isTrue);
+    expect(engine.quitRequested, isTrue);
+    engine.quitRequested = false;
+    engine.saveRequested = false;
+    engine.feed(':x!<CR>');
+    expect(engine.saveRequested, isTrue);
+    expect(engine.quitRequested, isTrue);
+    expect(engine.forceQuit, isTrue);
+  });
+
+  test('ZZ writes and quits, ZQ force-quits', () {
+    final VimEngine dirty = VimEngine(text: 'ab', path: 'a.txt');
+    dirty.feed('x');
+    dirty.feed('ZZ');
+    expect(dirty.saveRequested, isTrue);
+    expect(dirty.quitRequested, isTrue);
+
+    final VimEngine force = VimEngine(text: 'ab', path: 'a.txt');
+    force.feed('x');
+    force.feed('ZQ');
+    expect(force.quitRequested, isTrue);
+    expect(force.forceQuit, isTrue);
+    expect(force.saveRequested, isFalse);
+  });
+
+  test(':qa refuses a modified buffer with E37', () {
+    final VimEngine engine = VimEngine(text: 'x', path: 'a.txt');
+    engine.feed('x');
+    engine.feed(':qa<CR>');
+    expect(engine.quitRequested, isFalse);
+    expect(engine.message, VimEngine.e37);
+    engine.feed(':qa!<CR>');
     expect(engine.quitRequested, isTrue);
   });
 

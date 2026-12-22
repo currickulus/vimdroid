@@ -221,7 +221,13 @@ class DecoderTrie {
       children: <DecoderNode>[
         write,
         quit,
-        leaf('x', 'x', hint: 'save+quit'),
+        branch(
+          'x',
+          'x',
+          hint: 'save+quit',
+          executable: true,
+          children: <DecoderNode>[leaf('!', '!', hint: 'force')],
+        ),
         leaf('e', 'e', hint: 'edit'),
         leaf('b', 'b', hint: 'buffer'),
         leaf('s', 's', hint: 'substitute'),
@@ -326,6 +332,9 @@ class DecoderTrie {
       );
     }
 
+    root.children['ZZ'] = leaf('ZZ', 'ZZ', hint: 'write+quit');
+    root.children['ZQ'] = leaf('ZQ', 'ZQ', hint: 'force quit');
+
     root.children['n'] = leaf('n', 'n', hint: 'next match');
     root.children['N'] = leaf('N', 'N', hint: 'prev match');
     root.children['J'] = leaf('J', 'J', hint: 'join');
@@ -403,6 +412,8 @@ class DecoderTrie {
 /// Preferred root-drum order for the scroll-wheel decoder.
 const List<String> kRootWheelOrder = <String>[
   ':',
+  'ZZ',
+  'ZQ',
   'i',
   'a',
   'I',

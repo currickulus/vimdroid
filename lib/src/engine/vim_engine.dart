@@ -105,6 +105,9 @@ class VimEngine {
   bool saveRequested = false;
   bool quitRequested = false;
   bool forceQuit = false;
+
+  /// Vim's standard warning when `:q` / `:qa` is refused on a dirty buffer.
+  static const String e37 = 'E37: No write since last change (add ! to override)';
   UiRequest uiRequest = UiRequest.none;
   String hoverText = '';
   final Register unnamed = Register();
@@ -394,6 +397,10 @@ class VimEngine {
       case 'z':
         _prefix = 'z';
         pending = 'z';
+        return;
+      case 'Z':
+        _prefix = 'Z';
+        pending = 'Z';
         return;
       case 'd':
       case 'y':
@@ -913,6 +920,21 @@ class VimEngine {
       }
       return;
     }
+    if (prefix == 'Z') {
+      if (key == 'Z') {
+        if (modified) {
+          saveRequested = true;
+          buffer.modified = false;
+          message = 'written';
+        }
+        quitRequested = true;
+      } else if (key == 'Q') {
+        quitRequested = true;
+        forceQuit = true;
+      }
+      _count = null;
+      return;
+    }
     if (prefix == '[' && key == 'd') {
       _gotoDiagnostic(-1);
       return;
@@ -1358,20 +1380,20 @@ class VimEngine {
       message = '"${buffer.path ?? '[No Name]'}" written';
       return;
     }
-    if (cmd == 'q') {
+    if (cmd == 'q' || cmd == 'quit') {
       if (modified) {
-        message = 'No write since last change (add ! to override)';
+        message = e37;
         return;
       }
       quitRequested = true;
       return;
     }
-    if (cmd == 'q!') {
+    if (cmd == 'q!' || cmd == 'quit!') {
       quitRequested = true;
       forceQuit = true;
       return;
     }
-    if (cmd == 'wq' || cmd == 'x' || cmd == 'wq!') {
+    if (cmd == 'wq' || cmd == 'x' || cmd == 'xit' || cmd == 'wq!' || cmd == 'x!') {
       saveRequested = true;
       buffer.modified = false;
       quitRequested = true;
@@ -1379,13 +1401,23 @@ class VimEngine {
       message = 'written';
       return;
     }
-    if (cmd == 'qa' || cmd == 'qa!') {
-      if (cmd == 'qa' && buffers.any((BufferState b) => b.modified)) {
-        message = 'No write since last change (add ! to override)';
+    if (cmd == 'qa' || cmd == 'qall' || cmd == 'qa!' || cmd == 'qall!') {
+      if (!cmd.endsWith('!') && buffers.any((BufferState b) => b.modified)) {
+        message = e37;
         return;
       }
       quitRequested = true;
       forceQuit = cmd.endsWith('!');
+      return;
+    }
+    if (cmd == 'wqa' || cmd == 'xa' || cmd == 'wqa!' || cmd == 'xa!') {
+      saveRequested = true;
+      for (final BufferState item in buffers) {
+        item.modified = false;
+      }
+      quitRequested = true;
+      forceQuit = cmd.endsWith('!');
+      message = 'written';
       return;
     }
     if (cmd.startsWith('e ')) {

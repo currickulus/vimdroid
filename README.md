@@ -10,6 +10,7 @@ Package name: `com.vimdroid.app`
 - Open-pinch anywhere on the editor to raise a combination-lock decoder. Slide the vertical drums to line up Vim commands (`:` `w` `q` `!`, `d` `i` `w`, `<Space>` leader maps). Each drum shows large high-contrast glyphs, and the preview bar names the command in plain English before Execute.
 - Insert-entry commands (`i`, `a`, `o`, `O`, `cw`, …) open the Android soft keyboard. `:`, motions, `d`/`y`, and `<Space>` leader maps never open it. ESC (floating pill, statusline, or hardware Escape) returns to Normal mode.
 - Single-tap anywhere on the editor grid places the cursor on that line and column. In Normal mode the tap moves the cursor only and does not open the keyboard.
+- Quit commands (`:q`, `:q!`, `:wq`, `:wq!`, `:qa`, `:qa!`, `:x`, `:x!`, `ZZ`, `ZQ`) exit the Android app when they succeed. `:q` / `:qa` on a modified buffer shows `E37: No write since last change (add ! to override)` and stays open.
 - Tokyo Night (`style = "night"`) grid, line numbers, lualine-style statusline, and an animated cursor.
 - Optional Neovim backend over TCP msgpack-RPC (`nvim --headless --listen host:port`) using `nvim_ui_attach` / `ext_linegrid`.
 - The user's Neovim config is bundled at `assets/nvim/init.lua` and `assets/nvim/lazy-lock.json` and extracted to app-private `XDG_CONFIG_HOME/nvim`.
