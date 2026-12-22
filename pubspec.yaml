@@ -1,0 +1,26 @@
+name: vimdroid
+description: Neovide-inspired Neovim frontend for Android with a radial decoder ring.
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.14.4
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  path_provider: ^2.1.5
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/nvim/init.lua
+    - assets/nvim/lazy-lock.json
+    - assets/images/vimdroid_logo.png
+    - assets/images/vimdroid_logo_square.png
