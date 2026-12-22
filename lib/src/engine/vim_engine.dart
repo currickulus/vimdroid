@@ -232,6 +232,18 @@ class VimEngine {
 
   void escape() => feedKey('<Esc>');
 
+  /// Move the cursor to [line], [col] without changing mode.
+  void placeCursor(int line, int col) {
+    if (lines.isEmpty) {
+      lines.add('');
+    }
+    final int clampedLine = line.clamp(0, lines.length - 1);
+    final int len = lines[clampedLine].length;
+    final int maxCol = mode.isInsertLike ? len : (len == 0 ? 0 : len - 1);
+    cursor = Pos(clampedLine, col.clamp(0, maxCol < 0 ? 0 : maxCol));
+    _applyScrollOff(24);
+  }
+
   void insertText(String text) {
     if (!mode.isInsertLike) {
       return;

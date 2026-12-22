@@ -91,6 +91,33 @@ class NvimClient {
     await request('nvim_ui_try_resize', <Object?>[width, height]);
   }
 
+  /// Move the remote cursor to a UI grid cell.
+  Future<void> clickGrid(int row, int col) async {
+    await request('nvim_input_mouse', <Object?>[
+      'left',
+      'press',
+      '',
+      0,
+      row,
+      col,
+    ]);
+    await request('nvim_input_mouse', <Object?>[
+      'left',
+      'release',
+      '',
+      0,
+      row,
+      col,
+    ]);
+  }
+
+  Future<void> setCursor(int line, int col) async {
+    await request('nvim_win_set_cursor', <Object?>[
+      0,
+      <Object?>[line + 1, col],
+    ]);
+  }
+
   Future<void> close() async {
     connected = false;
     for (final Completer<Object?> pending in _pending.values) {

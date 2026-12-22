@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../decoder/decoder_lock.dart';
 import '../decoder/decoder_trie.dart';
 import '../engine/frame_builder.dart';
 import '../engine/vim_engine.dart';
@@ -38,7 +39,6 @@ class EditorScreen extends StatefulWidget {
 class EditorScreenState extends State<EditorScreen> {
   late final VimEngine engine;
   final DecoderTrie trie = DecoderTrie.standard();
-  late final DecoderSession session;
   final FocusNode imeFocus = FocusNode(debugLabel: 'insert-ime');
   final FocusNode keyboardFocus = FocusNode(debugLabel: 'editor-keys');
   final NvimClient nvim = NvimClient();
@@ -47,8 +47,8 @@ class EditorScreenState extends State<EditorScreen> {
   final NvimRuntime runtime = NvimRuntime();
 
   bool ringOpen = false;
-  Offset ringCenter = Offset.zero;
-  double ringRadius = 148;
+  Offset ringFocal = Offset.zero;
+  Size ringViewport = Size.zero;
   bool usingNvim = false;
   String backendLabel = 'local';
   String connectionStatus = 'Local Vim engine';
@@ -80,7 +80,6 @@ class EditorScreenState extends State<EditorScreen> {
         );
       }
     }
-    session = DecoderSession(trie);
     redrawHandler = RedrawHandler(nvimGrid);
     _redrawSub = nvim.redraws.listen((List<Object?> events) {
       redrawHandler.handle(events);
@@ -128,7 +127,7 @@ class EditorScreenState extends State<EditorScreen> {
       return;
     }
     engine.feed(keys);
-    await _afterEngine();
+    await _afterEngine(openKeyboard: isInsertEntryCommand(keys));
   }
 
   String _toNvimKeys(String keys) {
@@ -139,7 +138,7 @@ class EditorScreenState extends State<EditorScreen> {
         .replaceAll('<BS>', '\b');
   }
 
-  Future<void> _afterEngine() async {
+  Future<void> _afterEngine({bool openKeyboard = false}) async {
     if (engine.saveRequested) {
       engine.saveRequested = false;
       await _saveCurrent();
@@ -155,11 +154,37 @@ class EditorScreenState extends State<EditorScreen> {
     if (mounted) {
       setState(() {});
     }
-    if (engine.mode.isInsertLike) {
+    if (openKeyboard && engine.mode.isInsertLike) {
       imeFocus.requestFocus();
-    } else {
+    } else if (!engine.mode.isInsertLike) {
       imeFocus.unfocus();
       keyboardFocus.requestFocus();
+    }
+  }
+
+  /// Grid padding around the painted cells. The canvas currently draws from the origin.
+  static const double gridPadding = 0;
+
+  Future<void> placeCursorAt(Offset local, double cellWidth, double cellHeight) async {
+    if (ringOpen) {
+      return;
+    }
+    final double x = local.dx - gridPadding;
+    final double y = local.dy - gridPadding;
+    final int row = (y / cellHeight).floor().clamp(0, _rows - 1);
+    final int gridCol = (x / cellWidth).floor().clamp(0, _cols - 1);
+    if (usingNvim) {
+      await nvim.clickGrid(row, gridCol);
+      return;
+    }
+    final int gutter = FrameBuilder.gutterWidth(engine);
+    engine.placeCursor(engine.topLine + row, gridCol - gutter);
+    if (!engine.mode.isInsertLike) {
+      imeFocus.unfocus();
+      keyboardFocus.requestFocus();
+    }
+    if (mounted) {
+      setState(() {});
     }
   }
 
@@ -180,50 +205,28 @@ class EditorScreenState extends State<EditorScreen> {
   }
 
   void _openRing(Offset focal, Size viewport) {
-    final Offset clamped = clampFocalToViewport(focal, viewport, ringRadius);
-    session.reset();
     setState(() {
       ringOpen = true;
-      ringCenter = clamped;
+      ringFocal = focal;
+      ringViewport = viewport;
     });
   }
 
   void _closeRing() {
-    session.reset();
     setState(() => ringOpen = false);
   }
 
-  Future<void> _choose(String id) async {
-    if (!session.choose(id)) {
-      return;
-    }
-    setState(() {});
-    if (session.choices.isEmpty || session.entersInsert) {
-      await _commitSession();
-    }
-  }
-
-  Future<void> _commitSession() async {
-    String keys = session.confirmKeys();
-    if (session.emittedKeys == ' f' || session.emittedKeys == ' ') {
-      // Leader prefix still waiting.
-    }
-    if (!usingNvim && session.emittedKeys == ' f' && session.canExecute) {
+  Future<void> _executeKeys(String keys) async {
+    final String bare = keys.endsWith('\r') ? keys.substring(0, keys.length - 1) : keys;
+    if (!usingNvim && bare == ' f') {
       engine.feed(' f');
       engine.confirmLeaderFormat();
       _closeRing();
       await _afterEngine();
       return;
     }
-    if (keys == '/' || keys.endsWith('/') && !keys.endsWith('\r')) {
-      // Search waits for a pattern from the command line / keyboard.
-    }
     _closeRing();
     await sendKeys(keys);
-  }
-
-  Future<void> _execute() async {
-    await _commitSession();
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
@@ -329,12 +332,19 @@ class EditorScreenState extends State<EditorScreen> {
                         child: OpenPinchDetector(
                           ringOpen: ringOpen,
                           onOpenPinch: (Offset focal) =>
-                              _openRing(focal, Size(constraints.maxWidth, constraints.maxHeight - 72)),
+                              _openRing(focal, Size(constraints.maxWidth, constraints.maxHeight)),
                           onClosePinch: _closeRing,
-                          child: GridCanvas(
-                            frame: current,
-                            cellWidth: cellW,
-                            cellHeight: cellH,
+                          child: GestureDetector(
+                            key: const Key('editor-grid'),
+                            behavior: HitTestBehavior.opaque,
+                            onTapUp: (TapUpDetails details) {
+                              unawaited(placeCursorAt(details.localPosition, cellW, cellH));
+                            },
+                            child: GridCanvas(
+                              frame: current,
+                              cellWidth: cellW,
+                              cellHeight: cellH,
+                            ),
                           ),
                         ),
                       ),
@@ -367,15 +377,10 @@ class EditorScreenState extends State<EditorScreen> {
                     ),
                   if (ringOpen)
                     DecoderRing(
-                      session: session,
-                      center: ringCenter,
-                      radius: ringRadius,
-                      onChoose: (String id) => unawaited(_choose(id)),
-                      onBack: () {
-                        session.back();
-                        setState(() {});
-                      },
-                      onExecute: () => unawaited(_execute()),
+                      trie: trie,
+                      focal: ringFocal,
+                      viewport: ringViewport,
+                      onExecute: (String keys) => unawaited(_executeKeys(keys)),
                       onDismiss: _closeRing,
                     ),
                   if (picker != UiRequest.none) _pickerOverlay(),

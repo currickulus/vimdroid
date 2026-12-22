@@ -394,8 +394,59 @@ class DecoderTrie {
       ],
     );
 
-    return DecoderTrie(root);
+    final DecoderTrie trie = DecoderTrie(root);
+    _reorderRoot(trie);
+    return trie;
   }
+}
+
+/// Preferred root-drum order for the scroll-wheel decoder.
+const List<String> kRootWheelOrder = <String>[
+  ':',
+  'i',
+  'a',
+  'I',
+  'A',
+  'o',
+  'O',
+  'd',
+  'y',
+  'c',
+  'g',
+  'z',
+  ' ',
+  'v',
+  'V',
+  '/',
+  'u',
+  'p',
+  'P',
+  'x',
+  'r',
+  's',
+  'S',
+  'C',
+  'R',
+  'n',
+  'N',
+  'J',
+  'K',
+  '[',
+  ']',
+];
+
+void _reorderRoot(DecoderTrie trie) {
+  final Map<String, DecoderNode> original = Map<String, DecoderNode>.from(
+    trie.root.children,
+  );
+  trie.root.children.clear();
+  for (final String id in kRootWheelOrder) {
+    final DecoderNode? node = original.remove(id);
+    if (node != null) {
+      trie.root.children[id] = node;
+    }
+  }
+  trie.root.children.addAll(original);
 }
 
 /// Places a decoder ring so it stays fully inside [viewport].
